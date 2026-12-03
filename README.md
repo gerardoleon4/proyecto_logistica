@@ -24,8 +24,13 @@ pip install -r requirements.txt
 # 2. Credenciales de MySQL
 cp .env.example .env          # y escribir tu contraseña en .env
 
-# 3. Base de datos
-mysql -u root -p < sql/esquema.sql
+# 3. Base de datos y usuario del proyecto
+#    (en Ubuntu/Mint, root usa auth_socket y Python no puede entrar con él)
+sudo mysql < sql/esquema.sql
+sudo mysql -e "CREATE USER 'logistica'@'localhost' IDENTIFIED BY 'TuContraseña';
+GRANT ALL PRIVILEGES ON segmentacion_logistica.* TO 'logistica'@'localhost';
+FLUSH PRIVILEGES;"
+# Poner MYSQL_USER=logistica y esa contraseña en .env
 
 # 4. Dataset
 # Descargar uber-raw-data-apr14.csv del repositorio uber-tlc-foil-response
