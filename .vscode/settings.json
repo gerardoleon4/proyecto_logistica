@@ -4,5 +4,12 @@
   "files.exclude": {
     "venv": true,
     "**/__pycache__": true
-  }
+  },
+  "search.exclude": {
+    "venv": true,
+    "app/static/vendor": true,
+    "data": true
+  },
+  "files.trimTrailingWhitespace": true,
+  "files.insertFinalNewline": true
 }

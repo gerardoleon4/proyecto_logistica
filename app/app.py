@@ -9,7 +9,6 @@ Para abrirla desde otro dispositivo de la red (con el modo depuración apagado):
 """
 
 import os
-import math
 from pathlib import Path
 
 import joblib
