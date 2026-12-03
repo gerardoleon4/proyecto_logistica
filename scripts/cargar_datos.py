@@ -9,20 +9,28 @@ Qué hace:
 
 Uso:
   source venv/bin/activate
-  python cargar_datos.py
-(La contraseña de MySQL se pide en la terminal o se toma de la variable MYSQL_PASSWORD.)
+  python scripts/cargar_datos.py
+(Los datos de MySQL se leen del archivo .env; si falta la contraseña, se pide en la terminal.)
 """
 
 import os
 import getpass
+from pathlib import Path
 
 import pandas as pd
 import mysql.connector
+from dotenv import load_dotenv
+
+# Raíz del proyecto (la carpeta de arriba de scripts/), para que el script
+# funcione sin importar desde dónde se ejecute
+RAIZ = Path(__file__).resolve().parent.parent
+
+load_dotenv(RAIZ / ".env")  # lee las variables del archivo .env (contraseña de MySQL, etc.)
 
 # ---------------------------------------------------------------------------
 # Configuración
 # ---------------------------------------------------------------------------
-ARCHIVO_CSV = "uber-raw-data-apr14.csv"
+ARCHIVO_CSV = RAIZ / "data" / "uber-raw-data-apr14.csv"
 TAMANO_LOTE = 10_000
 
 # Caja geográfica de NYC: lo que caiga fuera se trata como atípico
@@ -33,7 +41,7 @@ DB_CONFIG = {
     "host": os.environ.get("MYSQL_HOST", "localhost"),
     "user": os.environ.get("MYSQL_USER", "root"),
     "password": os.environ.get("MYSQL_PASSWORD") or getpass.getpass("Contraseña de MySQL: "),
-    "database": "segmentacion_logistica",
+    "database": os.environ.get("MYSQL_DATABASE", "segmentacion_logistica"),
     "charset": "utf8mb4",
 }
 

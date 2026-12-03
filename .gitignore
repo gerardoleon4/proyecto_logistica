@@ -10,8 +10,11 @@ __pycache__/
 .env
 
 # Dataset crudo (pesado, se descarga aparte)
-*.csv
+data/*.csv
 
-# Editor / sistema
-.vscode/
+# Editor: solo se comparte la configuración del proyecto
+.vscode/*
+!.vscode/settings.json
+
+# Sistema
 .DS_Store
