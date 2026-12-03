@@ -41,4 +41,16 @@ FLUSH PRIVILEGES;"
 
 ```bash
 python scripts/cargar_datos.py    # limpia el CSV y lo carga a dataset_limpio
+python scripts/justificar_k.py    # método del codo y silueta -> graficas/codo_silueta.png
+python scripts/entrenador.py      # entrena K=6 -> modelos/scaler.joblib y modelos/modelo_kmeans.joblib
+python scripts/mapa_clusters.py   # mapa de zonas -> graficas/mapa_clusters.png
+python app/app.py                 # app web en http://127.0.0.1:5000
+```
+
+La app no necesita internet para sus estilos ni scripts (Bootstrap y Leaflet están en `app/static/vendor/`); solo los mosaicos del mapa se descargan de OpenStreetMap.
+
+Para abrirla desde otro dispositivo de la red (con el modo depuración apagado):
+
+```bash
+FLASK_HOST=0.0.0.0 python app/app.py
 ```

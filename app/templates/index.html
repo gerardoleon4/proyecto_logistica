@@ -1,0 +1,531 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dark Stores NYC · Asignación de pedidos</title>
+    <link href="{{ url_for('static', filename='vendor/bootstrap/bootstrap.min.css') }}" rel="stylesheet">
+    <link href="{{ url_for('static', filename='vendor/leaflet/leaflet.css') }}" rel="stylesheet">
+    <style>
+        :root { --borde: #e5e8ec; --texto-sec: #6b7280; --fondo: #f4f6f8; }
+        body { background: var(--fondo); color: #1f2937; }
+
+        /* Barra superior */
+        .barra { background: #111827; }
+        .barra .marca { font-weight: 600; letter-spacing: .2px; }
+
+        /* Todas las tarjetas comparten el mismo estilo */
+        .tarjeta { background: #fff; border: 1px solid var(--borde); border-radius: .75rem;
+                   box-shadow: 0 1px 2px rgba(16,24,40,.04); height: 100%; display: flex; flex-direction: column; }
+        .tarjeta-cab { padding: .9rem 1.25rem; border-bottom: 1px solid var(--borde);
+                       font-size: .8rem; font-weight: 600; letter-spacing: .06em;
+                       text-transform: uppercase; color: var(--texto-sec);
+                       display: flex; justify-content: space-between; align-items: center; }
+        .tarjeta-cab h2 { font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; margin: 0; }
+        .tarjeta-cab .nota { letter-spacing: 0; text-transform: none; font-weight: 500; }
+        .tarjeta-cuerpo { padding: 1.25rem; flex: 1; display: flex; flex-direction: column; }
+
+        /* Formulario: bordes de campo con contraste suficiente (3:1) */
+        .form-label { font-size: .85rem; font-weight: 600; margin-bottom: .25rem; }
+        .form-control { border-radius: .5rem; padding: .6rem .8rem; border-color: #8c8c8c; }
+        .form-control:focus { border-color: #111827; box-shadow: 0 0 0 .2rem rgba(17,24,39,.25); }
+        .form-control.campo-error { border-color: #b02a37; }
+        .form-text { font-size: .78rem; color: var(--texto-sec); }
+        .btn-asignar { border-radius: .5rem; padding: .7rem; font-weight: 600; }
+        .ejemplos { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; }
+        .ejemplos .btn { border-radius: .5rem; white-space: nowrap; }
+
+        /* Resultado */
+        .fichas { display: grid; grid-template-columns: repeat(3, 1fr); gap: .75rem; }
+        .ficha { background: #f9fafb; border: 1px solid var(--borde); border-radius: .6rem;
+                 padding: .9rem .5rem; text-align: center; }
+        .ficha .valor { font-size: 1.35rem; font-weight: 700; line-height: 1.2; }
+        .ficha .etiqueta, .dato .etiqueta { font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; color: var(--texto-sec); }
+        .ficha .etiqueta { margin-top: .2rem; }
+        .datos { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
+        .dato { font-size: .88rem; }
+        .dato .valor { font-variant-numeric: tabular-nums; }
+        .recomendacion { background: #eef6ff; border: 1px solid #cfe2ff; border-radius: .6rem;
+                         padding: .9rem 1rem; font-size: .9rem; margin-top: auto; }
+        #resultado:focus { outline: 2px solid #94a3b8; outline-offset: 2px; }
+        #resultado .tarjeta-cuerpo { justify-content: space-between; }
+        #resultado .recomendacion { margin-top: 0; }
+        .etiqueta-sec { font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; color: var(--texto-sec); margin-bottom: .5rem; }
+        .tarjeta .table-responsive { overflow-y: hidden; }
+
+        /* Aviso al hacer scroll sobre el mapa sin Ctrl (la página sigue bajando normal) */
+        #mapa { position: relative; }
+        .aviso-zoom { position: absolute; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center;
+                      background: rgba(17,24,39,.55); color: #fff; font-weight: 600; text-align: center; padding: 1rem;
+                      border-radius: .6rem; opacity: 0; pointer-events: none; transition: opacity .2s; }
+        .aviso-zoom.visible { opacity: 1; }
+        @media (prefers-reduced-motion: reduce) { .aviso-zoom { transition: none; } }
+        .punto { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: .4rem; vertical-align: baseline; }
+
+        /* Pasos (cuando todavía no hay consulta) */
+        .paso { display: flex; gap: .9rem; align-items: flex-start; }
+        .paso + .paso { margin-top: 1rem; }
+        .paso .num { flex: 0 0 auto; width: 28px; height: 28px; border-radius: 50%; background: #111827; color: #fff;
+                     display: flex; align-items: center; justify-content: center; font-size: .8rem; font-weight: 600; }
+        .paso p { margin: 0; font-size: .9rem; color: #374151; }
+
+        /* Mapa: el foco con teclado SIEMPRE se ve; solo se oculta el contorno al hacer clic con el mouse */
+        #mapa { height: 520px; border-radius: .6rem; border: 1px solid var(--borde); }
+        .leaflet-container:focus:not(:focus-visible) { outline: none; }
+        #mapa :focus-visible, #mapa:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
+        .estrella { position: relative; width: 34px; height: 34px; font-size: 34px; line-height: 34px; text-align: center;
+                    -webkit-text-stroke: 1.5px #111827; cursor: pointer; }
+        .estrella .n { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+                       padding-top: 3px; font-size: 11px; font-weight: 700; line-height: 1; color: #111827;
+                       -webkit-text-stroke: 0; text-shadow: 0 0 2px #fff, 0 0 2px #fff; }
+        .leyenda { background: #fff; padding: 8px 12px; border-radius: 8px; box-shadow: 0 1px 4px rgba(0,0,0,.25);
+                   font-size: 12px; line-height: 1.7; }
+        .leyenda .punto { margin-right: 6px; }
+
+        /* Tablas */
+        .tabla-datos th { font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; color: var(--texto-sec);
+                          font-weight: 600; background: #f9fafb; border-bottom: 1px solid var(--borde); white-space: nowrap; }
+        .tabla-datos td, .tabla-datos th { text-align: center; vertical-align: middle; padding: .65rem .75rem; }
+        .tabla-datos td { font-size: .88rem; font-variant-numeric: tabular-nums; }
+        .tabla-datos td.izq, .tabla-datos th.izq { text-align: left; }
+        .fila-nueva > td { background: #ecfdf3 !important; }
+        details summary { cursor: pointer; font-size: .88rem; font-weight: 600; }
+
+        /* Créditos */
+        .pie { border-top: 1px solid var(--borde); background: #fff; padding: 1.5rem 0; text-align: center; margin-top: 1rem; }
+        .pie-etiqueta { font-size: .75rem; text-transform: uppercase; letter-spacing: .08em; color: var(--texto-sec); }
+        .pie-equipo { font-size: 1.15rem; font-weight: 700; margin: .1rem 0 .5rem; }
+        .pie-integrantes { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center;
+                           gap: .25rem 0; font-size: .9rem; color: #374151; }
+        .pie-integrantes li + li::before { content: "·"; margin: 0 .75rem; color: var(--texto-sec); }
+
+        /* Celular: todo en una columna */
+        @media (max-width: 575.98px) {
+            .tarjeta-cab { flex-wrap: wrap; gap: .25rem; }
+            .fichas, .datos { grid-template-columns: 1fr; }
+            #mapa { height: 400px; }
+            .leyenda { font-size: 11px; padding: 6px 8px; }
+        }
+    </style>
+</head>
+<body>
+
+<a class="visually-hidden-focusable btn btn-light m-2 position-absolute" style="z-index: 2000;" href="#contenido">Saltar al contenido</a>
+
+<nav class="navbar navbar-dark barra mb-4" aria-label="Principal">
+    <div class="container">
+        <a class="navbar-brand marca" href="{{ url_for('inicio') }}">📦 Dark Stores NYC</a>
+        <span class="navbar-text small d-none d-md-inline">K-Means (K=6) · Logística de última milla</span>
+    </div>
+</nav>
+
+<main class="container pb-4" id="contenido" tabindex="-1">
+    <h1 class="visually-hidden">Asignación de pedidos a Dark Stores en Nueva York</h1>
+
+    {% if error_bd %}
+    <div class="alert alert-warning small" role="alert">{{ error_bd }}</div>
+    {% endif %}
+
+    <!-- FILA 1: FORMULARIO | RESULTADO (misma altura) -->
+    <div class="row g-4 align-items-stretch">
+
+        <div class="col-lg-5">
+            <section class="tarjeta" aria-labelledby="t-form">
+                <div class="tarjeta-cab"><h2 id="t-form">Nuevo pedido</h2></div>
+                <div class="tarjeta-cuerpo">
+                    {% if error %}
+                    <div class="alert alert-danger py-2 small" role="alert" id="error-servidor">{{ error }}</div>
+                    {% endif %}
+
+                    <form method="post" id="formulario" class="needs-validation d-flex flex-column flex-grow-1" novalidate>
+                        <div class="row g-3">
+                            <div class="col-6">
+                                <label for="latitud" class="form-label">Latitud</label>
+                                <input type="number" class="form-control{% if campo_error == 'latitud' %} campo-error{% endif %}"
+                                       id="latitud" name="latitud" step="any"
+                                       min="{{ rangos.latitud[0] }}" max="{{ rangos.latitud[1] }}"
+                                       value="{{ valores.get('latitud', '') }}" placeholder="40.758000" required
+                                       {% if campo_error == 'latitud' %}aria-invalid="true"{% endif %}
+                                       aria-describedby="latitud-ayuda latitud-error{% if campo_error == 'latitud' %} error-servidor{% endif %}">
+                                <div class="form-text" id="latitud-ayuda">{{ rangos.latitud[0] }} a {{ rangos.latitud[1] }}</div>
+                                <div class="invalid-feedback" id="latitud-error">Debe estar entre {{ rangos.latitud[0] }} y {{ rangos.latitud[1] }}.</div>
+                            </div>
+                            <div class="col-6">
+                                <label for="longitud" class="form-label">Longitud</label>
+                                <input type="number" class="form-control{% if campo_error == 'longitud' %} campo-error{% endif %}"
+                                       id="longitud" name="longitud" step="any"
+                                       min="{{ rangos.longitud[0] }}" max="{{ rangos.longitud[1] }}"
+                                       value="{{ valores.get('longitud', '') }}" placeholder="-73.985500" required
+                                       {% if campo_error == 'longitud' %}aria-invalid="true"{% endif %}
+                                       aria-describedby="longitud-ayuda longitud-error{% if campo_error == 'longitud' %} error-servidor{% endif %}">
+                                <div class="form-text" id="longitud-ayuda">{{ rangos.longitud[0] }} a {{ rangos.longitud[1] }}</div>
+                                <div class="invalid-feedback" id="longitud-error">Debe estar entre {{ rangos.longitud[0] }} y {{ rangos.longitud[1] }}.</div>
+                            </div>
+                            <div class="col-12">
+                                <label for="franja_horaria" class="form-label">Franja horaria</label>
+                                <input type="number" class="form-control{% if campo_error == 'franja_horaria' %} campo-error{% endif %}"
+                                       id="franja_horaria" name="franja_horaria" step="1"
+                                       min="{{ rangos.franja_horaria[0] }}" max="{{ rangos.franja_horaria[1] }}"
+                                       value="{{ valores.get('franja_horaria', '') }}" placeholder="17" required
+                                       {% if campo_error == 'franja_horaria' %}aria-invalid="true"{% endif %}
+                                       aria-describedby="franja-ayuda franja-error{% if campo_error == 'franja_horaria' %} error-servidor{% endif %}">
+                                <div class="form-text" id="franja-ayuda">Hora del pedido, de 0 a 23</div>
+                                <div class="invalid-feedback" id="franja-error">Debe ser un entero de 0 a 23.</div>
+                            </div>
+                            <div class="col-12">
+                                <span class="form-label d-block" id="t-ejemplos">Ejemplos rápidos</span>
+                                <div class="ejemplos" role="group" aria-labelledby="t-ejemplos">
+                                    {% for e in ejemplos %}
+                                    <button type="button" class="btn btn-outline-secondary btn-sm"
+                                            data-latitud="{{ e.latitud }}" data-longitud="{{ e.longitud }}" data-franja="{{ e.franja }}">{{ e.nombre }}</button>
+                                    {% endfor %}
+                                </div>
+                                <div class="form-text mt-2" id="estado-mapa" aria-live="polite">O haz clic en el mapa para llenar latitud y longitud.</div>
+                            </div>
+                        </div>
+                        <div class="mt-auto pt-4">
+                            <button type="submit" class="btn btn-dark btn-asignar w-100">Asignar Dark Store</button>
+                        </div>
+                    </form>
+                </div>
+            </section>
+        </div>
+
+        <div class="col-lg-7">
+            {% if resultado %}
+            {% set color = dark_stores[resultado.cluster_asignado].color %}
+            <section class="tarjeta" id="resultado" tabindex="-1" aria-labelledby="t-res"
+                     style="box-shadow: inset 0 3px 0 {{ color }}, 0 1px 2px rgba(16,24,40,.04);">
+                <div class="tarjeta-cab">
+                    <h2 id="t-res">Resultado</h2>
+                    <span class="nota text-dark" style="font-size:.85rem;">
+                        <span class="punto" style="background:{{ color }}"></span>{{ resultado.perfil_descriptivo }}
+                    </span>
+                </div>
+                <div class="tarjeta-cuerpo gap-3">
+                    <div class="fichas">
+                        <div class="ficha">
+                            <div class="valor">Dark Store {{ resultado.cluster_asignado }}</div>
+                            <div class="etiqueta">Despacha</div>
+                        </div>
+                        <div class="ficha">
+                            <div class="valor">{{ '%.3f'|format(resultado.distancia_km|float) }} km</div>
+                            <div class="etiqueta">Distancia en línea recta</div>
+                        </div>
+                        <div class="ficha">
+                            <div class="valor">{{ '%02d'|format(resultado.franja_horaria) }}:00 h</div>
+                            <div class="etiqueta">Franja horaria</div>
+                        </div>
+                    </div>
+                    {% set zona = dark_stores[resultado.cluster_asignado].stats %}
+                    {% if zona %}
+                    <div>
+                        <div class="etiqueta-sec">La zona en abril 2014</div>
+                        <div class="fichas">
+                            <div class="ficha">
+                                <div class="valor">{{ '{:,}'.format(zona.pedidos) }}</div>
+                                <div class="etiqueta">Pedidos · {{ zona.porcentaje }}%</div>
+                            </div>
+                            <div class="ficha">
+                                <div class="valor">{{ zona.dist_media }} km</div>
+                                <div class="etiqueta">Distancia media</div>
+                            </div>
+                            <div class="ficha">
+                                <div class="valor">{{ '%02d'|format(zona.hora_pico) }}:00 h</div>
+                                <div class="etiqueta">Hora pico</div>
+                            </div>
+                        </div>
+                    </div>
+                    {% endif %}
+                    <div class="datos">
+                        <div class="dato">
+                            <div class="etiqueta">Pedido (lat, lon)</div>
+                            <div class="valor">{{ '%.6f'|format(resultado.latitud_ingresada|float) }}, {{ '%.6f'|format(resultado.longitud_ingresada|float) }}</div>
+                        </div>
+                        <div class="dato">
+                            <div class="etiqueta">Ubicación del centro</div>
+                            <div class="valor">{{ '%.6f'|format(resultado.centro_lat|float) }}, {{ '%.6f'|format(resultado.centro_lon|float) }}</div>
+                        </div>
+                    </div>
+                    <div class="recomendacion"><strong>Recomendación:</strong> {{ resultado.recomendacion }}</div>
+                </div>
+            </section>
+            {% else %}
+            <section class="tarjeta" aria-labelledby="t-como">
+                <div class="tarjeta-cab"><h2 id="t-como">¿Cómo funciona?</h2></div>
+                <div class="tarjeta-cuerpo justify-content-center">
+                    <div class="paso">
+                        <div class="num" aria-hidden="true">1</div>
+                        <p><strong>Elige el pedido.</strong> Escribe latitud, longitud y hora, usa un ejemplo rápido o haz clic en el mapa. Todo dentro de la zona de Nueva York.</p>
+                    </div>
+                    <div class="paso">
+                        <div class="num" aria-hidden="true">2</div>
+                        <p><strong>El modelo lo ubica.</strong> K-Means agrupó los pedidos históricos de Uber (abril 2014) en 6 zonas; el centro de cada una es una Dark Store.</p>
+                    </div>
+                    <div class="paso">
+                        <div class="num" aria-hidden="true">3</div>
+                        <p><strong>Recibe la asignación.</strong> Centro que lo despacha, distancia en km, perfil de la zona y acción recomendada, todo marcado en el mapa.</p>
+                    </div>
+                </div>
+            </section>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- FILA 2: MAPA -->
+    <div class="row g-4 mt-0">
+        <div class="col-12">
+            <section class="tarjeta" aria-labelledby="t-mapa">
+                <div class="tarjeta-cab">
+                    <h2 id="t-mapa">Zonas de reparto</h2>
+                    <span class="nota">★ Dark Store{% if resultado %} · 📍 Tu pedido{% endif %}</span>
+                </div>
+                <div class="tarjeta-cuerpo">
+                    <div id="mapa" role="region"
+                         aria-label="Mapa interactivo de Nueva York con los pedidos por zona y las 6 Dark Stores. Los mismos datos están en la tabla que está debajo del mapa."></div>
+                    <div class="form-text mt-2">Muestra de 10,000 pedidos históricos coloreados por zona. Haz clic en una estrella para ver su perfil o en cualquier punto del mapa para usarlo como pedido. Para acercar con la rueda del mouse usa Ctrl + rueda; también funcionan los botones +/− y el doble clic.</div>
+                    <details class="mt-3">
+                        <summary>Ver las 6 Dark Stores en tabla</summary>
+                        <div class="table-responsive mt-2" tabindex="0" role="region" aria-label="Tabla de las 6 Dark Stores (desplazable)">
+                            <table class="table tabla-datos table-sm mb-0">
+                                <caption class="visually-hidden">Las 6 Dark Stores con su perfil, ubicación y acción recomendada</caption>
+                                <thead>
+                                    <tr><th scope="col">Zona</th><th scope="col" class="izq">Perfil</th><th scope="col">Ubicación (lat, lon)</th><th scope="col" class="izq">Acción recomendada</th></tr>
+                                </thead>
+                                <tbody>
+                                    {% for d in dark_stores %}
+                                    <tr>
+                                        <td><span class="punto" style="background:{{ d.color }}"></span>{{ d.cluster }}</td>
+                                        <td class="izq">{{ d.perfil }}</td>
+                                        <td>{{ d.lat }}, {{ d.lon }}</td>
+                                        <td class="izq">{{ d.recomendacion }}</td>
+                                    </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                    </details>
+                </div>
+            </section>
+        </div>
+    </div>
+
+    <!-- FILA 3: HISTORIAL DESDE MYSQL -->
+    <div class="row g-4 mt-0">
+        <div class="col-12">
+            <section class="tarjeta" aria-labelledby="t-hist">
+                <div class="tarjeta-cab">
+                    <h2 id="t-hist">Historial de consultas</h2>
+                    <span class="nota">Últimas 50 · tabla historial_segmentacion</span>
+                </div>
+                <div class="tarjeta-cuerpo p-0">
+                    {% if historial %}
+                    <div class="table-responsive" tabindex="0" role="region" aria-label="Historial de consultas (desplazable)">
+                        <table class="table tabla-datos table-hover mb-0">
+                            <caption class="visually-hidden">Últimas 50 consultas guardadas en la tabla historial_segmentacion</caption>
+                            <thead>
+                                <tr>
+                                    <th scope="col">#</th><th scope="col">Latitud</th><th scope="col">Longitud</th><th scope="col">Franja</th>
+                                    <th scope="col">Clúster</th><th scope="col" class="izq">Perfil</th><th scope="col">Distancia (km)</th><th scope="col">Fecha</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for fila in historial %}
+                                {% set es_nueva = resultado and resultado.id and fila.id == resultado.id %}
+                                <tr {% if es_nueva %}class="fila-nueva"{% endif %}>
+                                    <td>{{ fila.id }}</td>
+                                    <td>{{ fila.latitud_ingresada }}</td>
+                                    <td>{{ fila.longitud_ingresada }}</td>
+                                    <td>{{ '%02d'|format(fila.franja_horaria) }}:00</td>
+                                    <td><span class="punto" style="background:{{ dark_stores[fila.cluster_asignado].color }}"></span>{{ fila.cluster_asignado }}</td>
+                                    <td class="izq">{{ fila.perfil_descriptivo }}{% if es_nueva %} <span class="badge text-bg-success ms-1">Nuevo</span>{% endif %}</td>
+                                    <td>{{ fila.distancia_km }}</td>
+                                    <td>{{ fila.fecha_consulta.strftime('%d/%m/%Y %H:%M') }}</td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    {% else %}
+                    <p class="text-muted text-center my-4">Todavía no hay consultas. Ingresa un pedido para empezar.</p>
+                    {% endif %}
+                </div>
+            </section>
+        </div>
+    </div>
+</main>
+
+<footer class="pie">
+    <div class="container">
+        <div class="pie-etiqueta">Elaborado por</div>
+        <div class="pie-equipo">Equipo 6</div>
+        <ul class="pie-integrantes">
+            <li>Gerardo Leon</li>
+            <li>Yael Gonzalez</li>
+            <li>Gerson Perez</li>
+            <li>Miguel Sanchez</li>
+        </ul>
+    </div>
+</footer>
+
+<script src="{{ url_for('static', filename='vendor/leaflet/leaflet.js') }}"></script>
+<script>
+    const puntos = {{ puntos|tojson }};          // [latitud, longitud, cluster]
+    const darkStores = {{ dark_stores|tojson }};
+    const rangos = {{ rangos|tojson }};
+    const colores = darkStores.map(d => d.color);
+    const campoLat = document.getElementById('latitud');
+    const campoLon = document.getElementById('longitud');
+    const campoFranja = document.getElementById('franja_horaria');
+    const estado = document.getElementById('estado-mapa');
+    let inicializando = true;       // evita que los popups roben el foco al cargar la página
+
+    // MAPA: longitud en horizontal, latitud en vertical, sobre un mapa real de NYC
+    const mapa = L.map('mapa', { preferCanvas: true, scrollWheelZoom: false }).setView([40.73, -73.95], 11);
+
+    // Zoom con la rueda solo mientras se mantiene Ctrl: así el mapa no se come el scroll de la página
+    const aviso = document.createElement('div');
+    aviso.className = 'aviso-zoom';
+    aviso.setAttribute('aria-hidden', 'true');
+    aviso.textContent = 'Usa Ctrl + rueda del mouse para hacer zoom en el mapa';
+    mapa.getContainer().appendChild(aviso);
+    let temporizadorAviso;
+    const zoomConRueda = activo => activo ? mapa.scrollWheelZoom.enable() : mapa.scrollWheelZoom.disable();
+    window.addEventListener('keydown', e => { if (e.key === 'Control' || e.key === 'Meta') zoomConRueda(true); });
+    window.addEventListener('keyup', e => { if (e.key === 'Control' || e.key === 'Meta') zoomConRueda(false); });
+    window.addEventListener('blur', () => zoomConRueda(false));
+    mapa.getContainer().addEventListener('wheel', e => {
+        if (e.ctrlKey || e.metaKey) return;
+        aviso.classList.add('visible');
+        clearTimeout(temporizadorAviso);
+        temporizadorAviso = setTimeout(() => aviso.classList.remove('visible'), 1200);
+    }, { passive: true });
+    const mosaicos = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>', maxZoom: 18
+    }).addTo(mapa);
+    // Los mosaicos son decorativos: los lectores de pantalla no deben leerlos uno por uno
+    mosaicos.on('tileload', e => e.tile.setAttribute('role', 'presentation'));
+
+    // Pedidos históricos coloreados por zona (no interactivos: más rápido y no estorban al hacer clic)
+    puntos.forEach(([lat, lon, c]) => {
+        L.circleMarker([lat, lon], { radius: 2, stroke: false, fillColor: colores[c], fillOpacity: 0.55,
+                                     interactive: false }).addTo(mapa);
+    });
+
+    // Foco con teclado en los popups: entra al abrirlo y vuelve al marcador al cerrarlo con el teclado
+    let ultimoMarcador = null;
+    let cerradoConTeclado = false;
+    function registrar(marcador, nombre) {
+        marcador.getElement().setAttribute('aria-label', nombre);
+        marcador.on('popupopen', () => { ultimoMarcador = marcador; });
+    }
+    mapa.on('popupopen', e => {
+        if (inicializando) return;
+        const el = e.popup.getElement();
+        el.setAttribute('tabindex', '-1');
+        el.focus({ preventScroll: true });
+    });
+    mapa.on('popupclose', () => {
+        if (cerradoConTeclado && ultimoMarcador && ultimoMarcador.getElement()) ultimoMarcador.getElement().focus({ preventScroll: true });
+        cerradoConTeclado = false;
+    });
+    document.getElementById('mapa').addEventListener('keydown', ev => {
+        const cierra = ev.target.closest && ev.target.closest('.leaflet-popup-close-button');
+        if (ev.key === 'Escape' || (cierra && (ev.key === 'Enter' || ev.key === ' '))) cerradoConTeclado = true;
+    });
+
+    // Dark Stores (centroides): estrella con su número, accesible con teclado
+    darkStores.forEach(d => {
+        const nombre = `Dark Store ${d.cluster}: ${d.perfil}`;
+        const icono = L.divIcon({ className: '', iconSize: [34, 34], iconAnchor: [17, 17],
+                                  html: `<div class="estrella" style="color:${d.color}" aria-hidden="true">★<span class="n">${d.cluster}</span></div>` });
+        const m = L.marker([d.lat, d.lon], { icon: icono, zIndexOffset: 1000, title: nombre, alt: nombre }).addTo(mapa)
+            .bindPopup(`<strong>Dark Store ${d.cluster}</strong><br>${d.perfil}<br>${d.lat}, ${d.lon}`);
+        registrar(m, nombre);
+    });
+
+    // Leyenda
+    const leyenda = L.control({ position: 'bottomright' });
+    leyenda.onAdd = () => {
+        const div = L.DomUtil.create('div', 'leyenda');
+        div.innerHTML = darkStores.map(d =>
+            `<div><span class="punto" style="background:${d.color}"></span>${d.cluster} · ${d.perfil}</div>`).join('');
+        return div;
+    };
+    leyenda.addTo(mapa);
+
+    // ELEGIR UN PUNTO (clic en el mapa o ejemplo rápido): llena latitud y longitud
+    let puntoElegido = null;
+    function elegirPunto(lat, lon, mensaje) {
+        campoLat.value = lat;
+        campoLon.value = lon;
+        [campoLat, campoLon].forEach(c => { c.classList.remove('campo-error'); actualizarValidez(c); });
+        if (puntoElegido) puntoElegido.setLatLng([lat, lon]);
+        else puntoElegido = L.circleMarker([lat, lon], { radius: 7, color: '#111827', weight: 2,
+                                                         fillColor: '#fff', fillOpacity: 1, interactive: false }).addTo(mapa);
+        estado.textContent = mensaje;
+    }
+    mapa.on('click', ev => {
+        const lat = +ev.latlng.lat.toFixed(6), lon = +ev.latlng.lng.toFixed(6);
+        const [latMin, latMax] = rangos.latitud, [lonMin, lonMax] = rangos.longitud;
+        if (lat < latMin || lat > latMax || lon < lonMin || lon > lonMax) {
+            estado.textContent = `Ese punto queda fuera de la zona válida (latitud ${latMin} a ${latMax}, longitud ${lonMin} a ${lonMax}).`;
+            return;
+        }
+        elegirPunto(lat, lon, `Punto elegido en el mapa: ${lat}, ${lon}. ${campoFranja.value ? 'Presiona «Asignar Dark Store».' : 'Escribe la franja horaria y asigna.'}`);
+        if (!campoFranja.value) campoFranja.focus({ preventScroll: true });
+    });
+    document.querySelectorAll('[data-latitud]').forEach(boton => {
+        boton.addEventListener('click', () => {
+            const lat = +boton.dataset.latitud, lon = +boton.dataset.longitud;
+            campoFranja.value = boton.dataset.franja;
+            actualizarValidez(campoFranja);
+            elegirPunto(lat, lon, `Ejemplo cargado: ${boton.textContent}. Presiona «Asignar Dark Store».`);
+            mapa.setView([lat, lon], 12, { animate: false });
+        });
+    });
+
+    {% if resultado %}
+    // Pedido consultado: pin + línea punteada hasta su Dark Store
+    const pedido = [{{ resultado.latitud_ingresada|float }}, {{ resultado.longitud_ingresada|float }}];
+    const centro = [{{ resultado.centro_lat|float }}, {{ resultado.centro_lon|float }}];
+    L.polyline([pedido, centro], { color: '#111827', weight: 2, dashArray: '6 6', interactive: false }).addTo(mapa);
+    const pin = L.marker(pedido, { zIndexOffset: 2000, title: 'Tu pedido' }).addTo(mapa)
+        .bindPopup('<strong>Tu pedido</strong><br>{{ '%.3f'|format(resultado.distancia_km|float) }} km a la Dark Store {{ resultado.cluster_asignado }}')
+        .openPopup();
+    registrar(pin, 'Tu pedido: {{ '%.3f'|format(resultado.distancia_km|float) }} km a la Dark Store {{ resultado.cluster_asignado }}');
+    mapa.fitBounds([pedido, centro], { padding: [80, 80], maxZoom: 14, animate: false });
+    {% endif %}
+
+    // VALIDACIÓN: Bootstrap en el navegador (el servidor vuelve a validar) y aria-invalid para lectores de pantalla
+    const form = document.getElementById('formulario');
+    function actualizarValidez(campo) {
+        if (campo.checkValidity()) campo.removeAttribute('aria-invalid');
+        else if (form.classList.contains('was-validated')) campo.setAttribute('aria-invalid', 'true');
+    }
+    form.querySelectorAll('input').forEach(campo => {
+        campo.addEventListener('input', () => { campo.classList.remove('campo-error'); actualizarValidez(campo); });
+        // Con la rueda del mouse un campo numérico enfocado cambia de valor sin querer
+        campo.addEventListener('wheel', () => campo.blur(), { passive: true });
+    });
+    form.addEventListener('submit', e => {
+        form.classList.add('was-validated');
+        form.querySelectorAll('input').forEach(c => c.setAttribute('aria-invalid', c.checkValidity() ? 'false' : 'true'));
+        form.querySelectorAll('input[aria-invalid="false"]').forEach(c => c.removeAttribute('aria-invalid'));
+        if (!form.checkValidity()) {
+            e.preventDefault();
+            e.stopPropagation();
+            form.querySelector(':invalid').focus();
+        }
+    });
+
+    // AL CARGAR: llevar el foco (y la vista) a lo que acaba de pasar
+    {% if resultado %}
+    document.getElementById('resultado').focus();
+    {% elif error %}
+    (document.querySelector('[aria-invalid="true"]') || document.getElementById('error-servidor')).focus();
+    {% endif %}
+    inicializando = false;
+</script>
+</body>
+</html>
