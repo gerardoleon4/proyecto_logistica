@@ -83,14 +83,6 @@ Para abrirla desde otro dispositivo de la red (con el modo depuración apagado):
 FLASK_HOST=0.0.0.0 python app/app.py
 ```
 
-## Antes de la presentación
-
-El historial no tiene botón de borrar, para que sea un registro de solo agregar. Para empezar con la tabla vacía:
-
-```bash
-mysql -u logistica -p segmentacion_logistica -e "TRUNCATE TABLE historial_segmentacion;"
-```
-
 ## Equipo 6
 
 Gerardo Leon · Yael Gonzalez · Gerson Perez · Miguel Sanchez
